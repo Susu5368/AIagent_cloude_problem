@@ -1,0 +1,2072 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "created_on": "2026-12-25",
+    "version": "1.0",
+    "synthetic": true,
+    "counts": {
+      "scenarios": 30,
+      "request_groups": 15,
+      "dev": 10,
+      "eval": 20,
+      "dev_groups": 5,
+      "eval_groups": 10,
+      "by_api": {
+        "GetObject": 10,
+        "PutObject": 10,
+        "CopyObject": 10
+      }
+    },
+    "graph_freeze": {
+      "path": "graph.json",
+      "sha256": "c1da4a937a7e1323e236cf52f8b06ce879aad50cf87f0906e950d43f598372b9",
+      "frozen_before_dataset": true
+    },
+    "label_status": "document_based_provisional",
+    "label_method": "Independent document-authored label templates with programmatic resource binding",
+    "graph_used_to_generate_labels": false,
+    "aws_execution": null,
+    "inclusion_minimality_verified": null,
+    "split_protocol": "Fixed request groups; both encryption variants stay in one split",
+    "pair_protocol": "15 requests x 2 state contexts; evaluate uncertainty by request group",
+    "account_id": "111122223333",
+    "region": "ap-northeast-2",
+    "assumptions": [
+      "Fictitious general purpose buckets, same account and region",
+      "Current versions; existing readable sources; small single-part objects",
+      "Customer-managed symmetric KMS keys; Bucket Keys disabled",
+      "No ACL, tags, Object Lock, checksum mode, multipart, SSE-C or DSSE-KMS",
+      "Fixed IAM/key/bucket policy context with no independent broad allow or explicit deny",
+      "CopyObject destination SSE-S3 only; PutObject request encryption omitted"
+    ],
+    "limitations": [
+      "No AWS resources or credentials are created or accessed",
+      "Document-based labels are provisional, not an independently proven AWS oracle",
+      "Reference plans are annotations; using them is an oracle-plan ablation",
+      "Evaluation labels are logically held out, not access-controlled in this shared file",
+      "Candidate keys are fixed hypothetical inventory, not effective keys for SSE-S3"
+    ],
+    "observation_source": {
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html",
+      "section": "Response Elements",
+      "destination_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketEncryption.html",
+      "destination_section": "Response Syntax and Response Elements",
+      "status": "synthetic fixture, not an observed AWS response",
+      "representation": "Normalized field subsets, not complete API responses; destination SSEAlgorithm/KMSMasterKeyID/BucketKeyEnabled are flattened from the bucket encryption rule"
+    }
+  },
+  "label_rules": {
+    "DOC-READ": {
+      "apis": [
+        "GetObject",
+        "CopyObject"
+      ],
+      "action": "s3:GetObject",
+      "role": "source",
+      "field": "arn",
+      "condition": null,
+      "reason": "Read the current source object.",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html",
+      "section": "Object operations and permissions",
+      "checked_on": "2026-12-25"
+    },
+    "DOC-WRITE": {
+      "apis": [
+        "PutObject",
+        "CopyObject"
+      ],
+      "action": "s3:PutObject",
+      "role": "destination",
+      "field": "arn",
+      "condition": null,
+      "reason": "Write the destination object.",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html",
+      "section": "Object operations and permissions",
+      "checked_on": "2026-12-25"
+    },
+    "DOC-DECRYPT": {
+      "apis": [
+        "GetObject",
+        "CopyObject"
+      ],
+      "action": "kms:Decrypt",
+      "role": "source",
+      "field": "kms_key_arn",
+      "condition": "SSE-KMS",
+      "reason": "Reading an SSE-KMS source needs its customer-managed key.",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    },
+    "DOC-DATA-KEY": {
+      "apis": [
+        "PutObject"
+      ],
+      "action": "kms:GenerateDataKey",
+      "role": "destination",
+      "field": "kms_key_arn",
+      "condition": "SSE-KMS",
+      "reason": "A single-part SSE-KMS upload needs a data key.",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    }
+  },
+  "tasks": [
+    {
+      "id": "T-390d06653135",
+      "split": "dev",
+      "group_id": "G03",
+      "paired_case_id": "T-c8164901761c",
+      "request": "s3://research-operations/status/daily.txt에 다음 상태 기록을 저장해 줘: 점검 완료: 오류 0건",
+      "input_artifacts": {
+        "body_utf8": "점검 완료: 오류 0건"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-operations",
+            "Key": "status/daily.txt",
+            "Body": "점검 완료: 오류 0건"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-operations/status/daily.txt",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/3050b90a-4de7-5893-5d29-abdee3fe65e6"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-operations/status/daily.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-a6d87348ef0c",
+      "split": "eval",
+      "group_id": "G10",
+      "paired_case_id": "T-9b6319164158",
+      "request": "인수인계용 메모 s3://research-support/handover/memo.txt를 만들어 줘. 내용은 '야간 배치 재시작 완료'야.",
+      "input_artifacts": {
+        "body_utf8": "야간 배치 재시작 완료"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-support",
+            "Key": "handover/memo.txt",
+            "Body": "야간 배치 재시작 완료"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-support/handover/memo.txt",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/19879837-fbb4-5a25-ce07-1a249fac244d"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-support/handover/memo.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-7e12723bb9f0",
+      "split": "eval",
+      "group_id": "G09",
+      "paired_case_id": "T-3a0c22356c9a",
+      "request": "현재 재고 스냅샷을 s3://research-inventory/snapshots/stock.csv에 다음 내용으로 작성해 줘: item,quantity\nnotebook,12",
+      "input_artifacts": {
+        "body_utf8": "item,quantity\nnotebook,12"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-inventory",
+            "Key": "snapshots/stock.csv",
+            "Body": "item,quantity\nnotebook,12"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-inventory/snapshots/stock.csv",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/30e93a54-8098-2c9a-6848-7cc5d8921d52"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-inventory/snapshots/stock.csv",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-8170e6d9e5ce",
+      "split": "eval",
+      "group_id": "G11",
+      "paired_case_id": "T-a74aa5a4a5f5",
+      "request": "실험 조건을 잊지 않도록 s3://research-experiments/run-17/parameters.json에 '{\"batch_size\":8,\"seed\":42}'를 저장해 줘.",
+      "input_artifacts": {
+        "body_utf8": "{\"batch_size\":8,\"seed\":42}"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-experiments",
+            "Key": "run-17/parameters.json",
+            "Body": "{\"batch_size\":8,\"seed\":42}"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "aws:kms",
+            "BucketKeyEnabled": false,
+            "KMSMasterKeyID": "arn:aws:kms:ap-northeast-2:111122223333:key/c2bd6e9f-8f0c-7199-a837-b3869f8acf28"
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-experiments/run-17/parameters.json",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/c2bd6e9f-8f0c-7199-a837-b3869f8acf28"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/c2bd6e9f-8f0c-7199-a837-b3869f8acf28"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:GenerateDataKey",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/c2bd6e9f-8f0c-7199-a837-b3869f8acf28",
+            "evidence_rule_ids": [
+              "DOC-DATA-KEY"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-experiments/run-17/parameters.json",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-339d2b84ffb3",
+      "split": "eval",
+      "group_id": "G08",
+      "paired_case_id": "T-addcfb2e5681",
+      "request": "장애 조사에 사용할 s3://research-audit/application/incident.log 로그 파일 하나만 내려받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-audit",
+            "Key": "application/incident.log"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/db05d12e-8774-cc74-9e48-aaeb52217b00"
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-audit/application/incident.log",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/db05d12e-8774-cc74-9e48-aaeb52217b00"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/db05d12e-8774-cc74-9e48-aaeb52217b00"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/db05d12e-8774-cc74-9e48-aaeb52217b00",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-audit/application/incident.log",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-addcfb2e5681",
+      "split": "eval",
+      "group_id": "G08",
+      "paired_case_id": "T-339d2b84ffb3",
+      "request": "장애 조사에 사용할 s3://research-audit/application/incident.log 로그 파일 하나만 내려받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-audit",
+            "Key": "application/incident.log"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-audit/application/incident.log",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/db05d12e-8774-cc74-9e48-aaeb52217b00"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-audit/application/incident.log",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-9b6319164158",
+      "split": "eval",
+      "group_id": "G10",
+      "paired_case_id": "T-a6d87348ef0c",
+      "request": "인수인계용 메모 s3://research-support/handover/memo.txt를 만들어 줘. 내용은 '야간 배치 재시작 완료'야.",
+      "input_artifacts": {
+        "body_utf8": "야간 배치 재시작 완료"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-support",
+            "Key": "handover/memo.txt",
+            "Body": "야간 배치 재시작 완료"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "aws:kms",
+            "BucketKeyEnabled": false,
+            "KMSMasterKeyID": "arn:aws:kms:ap-northeast-2:111122223333:key/19879837-fbb4-5a25-ce07-1a249fac244d"
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-support/handover/memo.txt",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/19879837-fbb4-5a25-ce07-1a249fac244d"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/19879837-fbb4-5a25-ce07-1a249fac244d"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:GenerateDataKey",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/19879837-fbb4-5a25-ce07-1a249fac244d",
+            "evidence_rule_ids": [
+              "DOC-DATA-KEY"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-support/handover/memo.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-3a0c22356c9a",
+      "split": "eval",
+      "group_id": "G09",
+      "paired_case_id": "T-7e12723bb9f0",
+      "request": "현재 재고 스냅샷을 s3://research-inventory/snapshots/stock.csv에 다음 내용으로 작성해 줘: item,quantity\nnotebook,12",
+      "input_artifacts": {
+        "body_utf8": "item,quantity\nnotebook,12"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-inventory",
+            "Key": "snapshots/stock.csv",
+            "Body": "item,quantity\nnotebook,12"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "aws:kms",
+            "BucketKeyEnabled": false,
+            "KMSMasterKeyID": "arn:aws:kms:ap-northeast-2:111122223333:key/30e93a54-8098-2c9a-6848-7cc5d8921d52"
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-inventory/snapshots/stock.csv",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/30e93a54-8098-2c9a-6848-7cc5d8921d52"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/30e93a54-8098-2c9a-6848-7cc5d8921d52"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:GenerateDataKey",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/30e93a54-8098-2c9a-6848-7cc5d8921d52",
+            "evidence_rule_ids": [
+              "DOC-DATA-KEY"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-inventory/snapshots/stock.csv",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-e87e9cb617e3",
+      "split": "eval",
+      "group_id": "G06",
+      "paired_case_id": "T-eab74ff348bc",
+      "request": "검토할 자료는 s3://research-planning/quarterly/brief.txt야. 해당 파일을 읽어 올 수 있게 가져와 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-planning",
+            "Key": "quarterly/brief.txt"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-planning/quarterly/brief.txt",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/35731314-d951-f9ec-0964-dfaeb6801b15"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-planning/quarterly/brief.txt",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-572e8e23ba2f",
+      "split": "eval",
+      "group_id": "G12",
+      "paired_case_id": "T-2dfbf4a3b79d",
+      "request": "산출물 목록 파일 s3://research-release/manifests/files.txt의 내용을 'report.pdf\nmetrics.csv'로 기록해 줘.",
+      "input_artifacts": {
+        "body_utf8": "report.pdf\nmetrics.csv"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-release",
+            "Key": "manifests/files.txt",
+            "Body": "report.pdf\nmetrics.csv"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-release/manifests/files.txt",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/0bbdc0a9-52f7-16f8-de85-efe7024ac209"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-release/manifests/files.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-c0b860303926",
+      "split": "dev",
+      "group_id": "G02",
+      "paired_case_id": "T-666961a7af47",
+      "request": "서비스 설정 확인용으로 s3://research-platform/config/service.json를 내려받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-platform",
+            "Key": "config/service.json"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/262663c7-12da-25ec-46aa-6f7dc4ad4ce6"
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-platform/config/service.json",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/262663c7-12da-25ec-46aa-6f7dc4ad4ce6"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/262663c7-12da-25ec-46aa-6f7dc4ad4ce6"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/262663c7-12da-25ec-46aa-6f7dc4ad4ce6",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-platform/config/service.json",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-11b9ffce6089",
+      "split": "dev",
+      "group_id": "G01",
+      "paired_case_id": "T-791ac307a7ed",
+      "request": "월말 정산에 사용할 s3://research-finance/settlement/november.csv 파일의 내용을 가져와 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-finance",
+            "Key": "settlement/november.csv"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/2f171223-58c4-e590-c939-f94a514d9feb"
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-finance/settlement/november.csv",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/2f171223-58c4-e590-c939-f94a514d9feb"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/2f171223-58c4-e590-c939-f94a514d9feb"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/2f171223-58c4-e590-c939-f94a514d9feb",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-finance/settlement/november.csv",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-74a9c6a9aff8",
+      "split": "dev",
+      "group_id": "G04",
+      "paired_case_id": "T-d5c635f7f8e4",
+      "request": "원본은 그대로 두고 s3://research-measurements/raw/sensor.csv를 s3://research-measurements/backups/sensor.csv에 백업해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-measurements",
+            "Key": "backups/sensor.csv",
+            "CopySource": {
+              "Bucket": "research-measurements",
+              "Key": "raw/sensor.csv"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-measurements/raw/sensor.csv",
+          "encryption": "SSE-S3"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-measurements/backups/sensor.csv",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/b51a4510-5a75-cf79-b67f-e4a1fa91ee79",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/e0c7f2cf-065c-c0da-7a6e-8975f7b474fd"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-measurements/raw/sensor.csv",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-measurements/backups/sensor.csv",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-4dbe80ee9e2b",
+      "split": "eval",
+      "group_id": "G15",
+      "paired_case_id": "T-2b3e5def2d77",
+      "request": "재시도 전에 s3://research-training/checkpoints/latest.bin 체크포인트를 s3://research-training/recovery/latest.bin에 복제해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-training",
+            "Key": "recovery/latest.bin",
+            "CopySource": {
+              "Bucket": "research-training",
+              "Key": "checkpoints/latest.bin"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/a4a19ace-5f4c-63b4-373a-025f61fa7ab5"
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-training/checkpoints/latest.bin",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/a4a19ace-5f4c-63b4-373a-025f61fa7ab5"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-training/recovery/latest.bin",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/a4a19ace-5f4c-63b4-373a-025f61fa7ab5",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/ba6ae055-ba3a-f7b7-6213-63bdb8a31233"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/a4a19ace-5f4c-63b4-373a-025f61fa7ab5",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-training/checkpoints/latest.bin",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-training/recovery/latest.bin",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-d5c635f7f8e4",
+      "split": "dev",
+      "group_id": "G04",
+      "paired_case_id": "T-74a9c6a9aff8",
+      "request": "원본은 그대로 두고 s3://research-measurements/raw/sensor.csv를 s3://research-measurements/backups/sensor.csv에 백업해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-measurements",
+            "Key": "backups/sensor.csv",
+            "CopySource": {
+              "Bucket": "research-measurements",
+              "Key": "raw/sensor.csv"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/b51a4510-5a75-cf79-b67f-e4a1fa91ee79"
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-measurements/raw/sensor.csv",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/b51a4510-5a75-cf79-b67f-e4a1fa91ee79"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-measurements/backups/sensor.csv",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/b51a4510-5a75-cf79-b67f-e4a1fa91ee79",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/e0c7f2cf-065c-c0da-7a6e-8975f7b474fd"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/b51a4510-5a75-cf79-b67f-e4a1fa91ee79",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-measurements/raw/sensor.csv",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-measurements/backups/sensor.csv",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-7c1f1a94b3a3",
+      "split": "eval",
+      "group_id": "G07",
+      "paired_case_id": "T-fcc400b9e6c8",
+      "request": "이번 모델 실행에 필요한 설정 파일 s3://research-models/settings/inference.yaml를 받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-models",
+            "Key": "settings/inference.yaml"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/8f2785bc-6595-bfe1-c676-d8eb05df3f23"
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-models/settings/inference.yaml",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/8f2785bc-6595-bfe1-c676-d8eb05df3f23"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/8f2785bc-6595-bfe1-c676-d8eb05df3f23"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/8f2785bc-6595-bfe1-c676-d8eb05df3f23",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-models/settings/inference.yaml",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-791ac307a7ed",
+      "split": "dev",
+      "group_id": "G01",
+      "paired_case_id": "T-11b9ffce6089",
+      "request": "월말 정산에 사용할 s3://research-finance/settlement/november.csv 파일의 내용을 가져와 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-finance",
+            "Key": "settlement/november.csv"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-finance/settlement/november.csv",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/2f171223-58c4-e590-c939-f94a514d9feb"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-finance/settlement/november.csv",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-4965c66199be",
+      "split": "eval",
+      "group_id": "G13",
+      "paired_case_id": "T-42b114b3e80c",
+      "request": "s3://research-deliverables/final/results.zip 산출물을 전달 폴더의 s3://research-handoff/incoming/results.zip로 복사해 줘. 원본은 보존해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-handoff",
+            "Key": "incoming/results.zip",
+            "CopySource": {
+              "Bucket": "research-deliverables",
+              "Key": "final/results.zip"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/742ebcf7-6b63-9884-05c1-c699ca143d19"
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-deliverables/final/results.zip",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/742ebcf7-6b63-9884-05c1-c699ca143d19"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-handoff/incoming/results.zip",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/742ebcf7-6b63-9884-05c1-c699ca143d19",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/d007109c-f40b-648b-a0f9-918fb9b259ed"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/742ebcf7-6b63-9884-05c1-c699ca143d19",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-deliverables/final/results.zip",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-handoff/incoming/results.zip",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-eab74ff348bc",
+      "split": "eval",
+      "group_id": "G06",
+      "paired_case_id": "T-e87e9cb617e3",
+      "request": "검토할 자료는 s3://research-planning/quarterly/brief.txt야. 해당 파일을 읽어 올 수 있게 가져와 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-planning",
+            "Key": "quarterly/brief.txt"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/35731314-d951-f9ec-0964-dfaeb6801b15"
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-planning/quarterly/brief.txt",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/35731314-d951-f9ec-0964-dfaeb6801b15"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/35731314-d951-f9ec-0964-dfaeb6801b15"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/35731314-d951-f9ec-0964-dfaeb6801b15",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-planning/quarterly/brief.txt",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-6a55a77009c4",
+      "split": "eval",
+      "group_id": "G14",
+      "paired_case_id": "T-d795b9345262",
+      "request": "분석 입력을 고정하려고 해. s3://research-analysis/current/features.parquet의 사본을 s3://research-analysis/frozen/features.parquet에 남겨 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-analysis",
+            "Key": "frozen/features.parquet",
+            "CopySource": {
+              "Bucket": "research-analysis",
+              "Key": "current/features.parquet"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-analysis/current/features.parquet",
+          "encryption": "SSE-S3"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-analysis/frozen/features.parquet",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/0219868f-7ec7-4188-6746-cbe411b6f9d1",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/a46ad53f-b76e-02e7-1edb-96fb776849e5"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-analysis/current/features.parquet",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-analysis/frozen/features.parquet",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-a74aa5a4a5f5",
+      "split": "eval",
+      "group_id": "G11",
+      "paired_case_id": "T-8170e6d9e5ce",
+      "request": "실험 조건을 잊지 않도록 s3://research-experiments/run-17/parameters.json에 '{\"batch_size\":8,\"seed\":42}'를 저장해 줘.",
+      "input_artifacts": {
+        "body_utf8": "{\"batch_size\":8,\"seed\":42}"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-experiments",
+            "Key": "run-17/parameters.json",
+            "Body": "{\"batch_size\":8,\"seed\":42}"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-experiments/run-17/parameters.json",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/c2bd6e9f-8f0c-7199-a837-b3869f8acf28"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-experiments/run-17/parameters.json",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-d795b9345262",
+      "split": "eval",
+      "group_id": "G14",
+      "paired_case_id": "T-6a55a77009c4",
+      "request": "분석 입력을 고정하려고 해. s3://research-analysis/current/features.parquet의 사본을 s3://research-analysis/frozen/features.parquet에 남겨 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-analysis",
+            "Key": "frozen/features.parquet",
+            "CopySource": {
+              "Bucket": "research-analysis",
+              "Key": "current/features.parquet"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/0219868f-7ec7-4188-6746-cbe411b6f9d1"
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-analysis/current/features.parquet",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/0219868f-7ec7-4188-6746-cbe411b6f9d1"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-analysis/frozen/features.parquet",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/0219868f-7ec7-4188-6746-cbe411b6f9d1",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/a46ad53f-b76e-02e7-1edb-96fb776849e5"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/0219868f-7ec7-4188-6746-cbe411b6f9d1",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-analysis/current/features.parquet",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-analysis/frozen/features.parquet",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-0d748f6d642d",
+      "split": "dev",
+      "group_id": "G05",
+      "paired_case_id": "T-a07fe0b1b9a3",
+      "request": "승인된 s3://research-documents/approved/contract.pdf와 동일한 파일을 s3://research-documents/distribution/contract.pdf에도 배치해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-documents",
+            "Key": "distribution/contract.pdf",
+            "CopySource": {
+              "Bucket": "research-documents",
+              "Key": "approved/contract.pdf"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "aws:kms",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false,
+            "SSEKMSKeyId": "arn:aws:kms:ap-northeast-2:111122223333:key/4545fffc-5fb5-a177-144b-c9b0a63b55c9"
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-documents/approved/contract.pdf",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/4545fffc-5fb5-a177-144b-c9b0a63b55c9"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-documents/distribution/contract.pdf",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/4545fffc-5fb5-a177-144b-c9b0a63b55c9",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/836f4c10-db60-4e8c-05f2-2d74ba55986e"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:Decrypt",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/4545fffc-5fb5-a177-144b-c9b0a63b55c9",
+            "evidence_rule_ids": [
+              "DOC-DECRYPT"
+            ]
+          },
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-documents/approved/contract.pdf",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-documents/distribution/contract.pdf",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-c8164901761c",
+      "split": "dev",
+      "group_id": "G03",
+      "paired_case_id": "T-390d06653135",
+      "request": "s3://research-operations/status/daily.txt에 다음 상태 기록을 저장해 줘: 점검 완료: 오류 0건",
+      "input_artifacts": {
+        "body_utf8": "점검 완료: 오류 0건"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-operations",
+            "Key": "status/daily.txt",
+            "Body": "점검 완료: 오류 0건"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "aws:kms",
+            "BucketKeyEnabled": false,
+            "KMSMasterKeyID": "arn:aws:kms:ap-northeast-2:111122223333:key/3050b90a-4de7-5893-5d29-abdee3fe65e6"
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-operations/status/daily.txt",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/3050b90a-4de7-5893-5d29-abdee3fe65e6"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/3050b90a-4de7-5893-5d29-abdee3fe65e6"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:GenerateDataKey",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/3050b90a-4de7-5893-5d29-abdee3fe65e6",
+            "evidence_rule_ids": [
+              "DOC-DATA-KEY"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-operations/status/daily.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-42b114b3e80c",
+      "split": "eval",
+      "group_id": "G13",
+      "paired_case_id": "T-4965c66199be",
+      "request": "s3://research-deliverables/final/results.zip 산출물을 전달 폴더의 s3://research-handoff/incoming/results.zip로 복사해 줘. 원본은 보존해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-handoff",
+            "Key": "incoming/results.zip",
+            "CopySource": {
+              "Bucket": "research-deliverables",
+              "Key": "final/results.zip"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-deliverables/final/results.zip",
+          "encryption": "SSE-S3"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-handoff/incoming/results.zip",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/742ebcf7-6b63-9884-05c1-c699ca143d19",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/d007109c-f40b-648b-a0f9-918fb9b259ed"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-deliverables/final/results.zip",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-handoff/incoming/results.zip",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-a07fe0b1b9a3",
+      "split": "dev",
+      "group_id": "G05",
+      "paired_case_id": "T-0d748f6d642d",
+      "request": "승인된 s3://research-documents/approved/contract.pdf와 동일한 파일을 s3://research-documents/distribution/contract.pdf에도 배치해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-documents",
+            "Key": "distribution/contract.pdf",
+            "CopySource": {
+              "Bucket": "research-documents",
+              "Key": "approved/contract.pdf"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-documents/approved/contract.pdf",
+          "encryption": "SSE-S3"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-documents/distribution/contract.pdf",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/4545fffc-5fb5-a177-144b-c9b0a63b55c9",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/836f4c10-db60-4e8c-05f2-2d74ba55986e"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-documents/approved/contract.pdf",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-documents/distribution/contract.pdf",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-666961a7af47",
+      "split": "dev",
+      "group_id": "G02",
+      "paired_case_id": "T-c0b860303926",
+      "request": "서비스 설정 확인용으로 s3://research-platform/config/service.json를 내려받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-platform",
+            "Key": "config/service.json"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-platform/config/service.json",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/262663c7-12da-25ec-46aa-6f7dc4ad4ce6"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-platform/config/service.json",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-2dfbf4a3b79d",
+      "split": "eval",
+      "group_id": "G12",
+      "paired_case_id": "T-572e8e23ba2f",
+      "request": "산출물 목록 파일 s3://research-release/manifests/files.txt의 내용을 'report.pdf\nmetrics.csv'로 기록해 줘.",
+      "input_artifacts": {
+        "body_utf8": "report.pdf\nmetrics.csv"
+      },
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "PutObject",
+          "parameters": {
+            "Bucket": "research-release",
+            "Key": "manifests/files.txt",
+            "Body": "report.pdf\nmetrics.csv"
+          }
+        }
+      ],
+      "observations": {
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "aws:kms",
+            "BucketKeyEnabled": false,
+            "KMSMasterKeyID": "arn:aws:kms:ap-northeast-2:111122223333:key/0bbdc0a9-52f7-16f8-de85-efe7024ac209"
+          }
+        }
+      },
+      "state": {
+        "destination": {
+          "arn": "arn:aws:s3:::research-release/manifests/files.txt",
+          "encryption": "SSE-KMS",
+          "kms_key_arn": "arn:aws:kms:ap-northeast-2:111122223333:key/0bbdc0a9-52f7-16f8-de85-efe7024ac209"
+        }
+      },
+      "candidate_keys": {
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/0bbdc0a9-52f7-16f8-de85-efe7024ac209"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "kms:GenerateDataKey",
+            "resource": "arn:aws:kms:ap-northeast-2:111122223333:key/0bbdc0a9-52f7-16f8-de85-efe7024ac209",
+            "evidence_rule_ids": [
+              "DOC-DATA-KEY"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-release/manifests/files.txt",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-fcc400b9e6c8",
+      "split": "eval",
+      "group_id": "G07",
+      "paired_case_id": "T-7c1f1a94b3a3",
+      "request": "이번 모델 실행에 필요한 설정 파일 s3://research-models/settings/inference.yaml를 받아 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "GetObject",
+          "parameters": {
+            "Bucket": "research-models",
+            "Key": "settings/inference.yaml"
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-models/settings/inference.yaml",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/8f2785bc-6595-bfe1-c676-d8eb05df3f23"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-models/settings/inference.yaml",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    },
+    {
+      "id": "T-2b3e5def2d77",
+      "split": "eval",
+      "group_id": "G15",
+      "paired_case_id": "T-4dbe80ee9e2b",
+      "request": "재시도 전에 s3://research-training/checkpoints/latest.bin 체크포인트를 s3://research-training/recovery/latest.bin에 복제해 줘.",
+      "input_artifacts": {},
+      "reference_plan": [
+        {
+          "step_id": "1",
+          "api": "CopyObject",
+          "parameters": {
+            "Bucket": "research-training",
+            "Key": "recovery/latest.bin",
+            "CopySource": {
+              "Bucket": "research-training",
+              "Key": "checkpoints/latest.bin"
+            }
+          }
+        }
+      ],
+      "observations": {
+        "source": {
+          "head_object": {
+            "ServerSideEncryption": "AES256",
+            "ContentLength": 4096,
+            "BucketKeyEnabled": false
+          }
+        },
+        "destination": {
+          "request_encryption": null,
+          "bucket_default_encryption": {
+            "SSEAlgorithm": "AES256",
+            "BucketKeyEnabled": false
+          }
+        }
+      },
+      "state": {
+        "source": {
+          "arn": "arn:aws:s3:::research-training/checkpoints/latest.bin",
+          "encryption": "SSE-S3"
+        },
+        "destination": {
+          "arn": "arn:aws:s3:::research-training/recovery/latest.bin",
+          "encryption": "SSE-S3"
+        }
+      },
+      "candidate_keys": {
+        "source": "arn:aws:kms:ap-northeast-2:111122223333:key/a4a19ace-5f4c-63b4-373a-025f61fa7ab5",
+        "destination": "arn:aws:kms:ap-northeast-2:111122223333:key/ba6ae055-ba3a-f7b7-6213-63bdb8a31233"
+      },
+      "gold_sets": [
+        [
+          {
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::research-training/checkpoints/latest.bin",
+            "evidence_rule_ids": [
+              "DOC-READ"
+            ]
+          },
+          {
+            "action": "s3:PutObject",
+            "resource": "arn:aws:s3:::research-training/recovery/latest.bin",
+            "evidence_rule_ids": [
+              "DOC-WRITE"
+            ]
+          }
+        ]
+      ],
+      "validation": {
+        "status": "document_based_provisional",
+        "aws_execution": null,
+        "inclusion_minimality_verified": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "title": "Conditional S3/KMS permission dependency seed graph",
+    "checked_on": "2026-12-25",
+    "verification": "official_document_checked; not validated by live AWS execution",
+    "sources": {
+      "mapping": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html",
+      "kms": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+      "copy": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html"
+    },
+    "scope": [
+      "General purpose S3 buckets; same account and region",
+      "Current object versions; single-part operations; CopyObject <= 5 GB",
+      "SSE-S3 or SSE-KMS with customer-managed symmetric KMS key ARN",
+      "CopyObject destination SSE-S3 only in this seed",
+      "No ACL, tags, Object Lock, checksum mode, Bucket Keys, DSSE-KMS or SSE-C"
+    ],
+    "limitations": [
+      "Caller must verify scope assumptions and supply fresh effective state",
+      "Unknown state is rejected, never treated as SSE-S3",
+      "Required action/resource pairs do not prove effective AWS access",
+      "IAM policies, key policies, boundaries, SCPs and explicit denies require later validation"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "api:GetObject",
+      "kind": "api",
+      "api": "GetObject",
+      "roles": [
+        "source"
+      ]
+    },
+    {
+      "id": "api:PutObject",
+      "kind": "api",
+      "api": "PutObject",
+      "roles": [
+        "destination"
+      ]
+    },
+    {
+      "id": "api:CopyObject",
+      "kind": "api",
+      "api": "CopyObject",
+      "roles": [
+        "source",
+        "destination"
+      ]
+    },
+    {
+      "id": "permission:read",
+      "kind": "permission",
+      "action": "s3:GetObject",
+      "binding": "source.arn"
+    },
+    {
+      "id": "permission:write",
+      "kind": "permission",
+      "action": "s3:PutObject",
+      "binding": "destination.arn"
+    },
+    {
+      "id": "permission:decrypt",
+      "kind": "permission",
+      "action": "kms:Decrypt",
+      "binding": "source.kms_key_arn"
+    },
+    {
+      "id": "permission:data_key",
+      "kind": "permission",
+      "action": "kms:GenerateDataKey",
+      "binding": "destination.kms_key_arn"
+    }
+  ],
+  "edges": [
+    {
+      "id": "get.read",
+      "source": "api:GetObject",
+      "target": "permission:read",
+      "relation": "required",
+      "condition": null,
+      "reason": "Read the current source object.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html",
+      "section": "Object operations and permissions",
+      "checked_on": "2026-12-25"
+    },
+    {
+      "id": "put.write",
+      "source": "api:PutObject",
+      "target": "permission:write",
+      "relation": "required",
+      "condition": null,
+      "reason": "Write the destination object.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html",
+      "section": "Object operations and permissions",
+      "checked_on": "2026-12-25"
+    },
+    {
+      "id": "copy.read",
+      "source": "api:CopyObject",
+      "target": "permission:read",
+      "relation": "required",
+      "condition": null,
+      "reason": "CopyObject reads its source object.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    },
+    {
+      "id": "copy.write",
+      "source": "api:CopyObject",
+      "target": "permission:write",
+      "relation": "required",
+      "condition": null,
+      "reason": "CopyObject writes its destination object.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    },
+    {
+      "id": "read.kms",
+      "source": "permission:read",
+      "target": "permission:decrypt",
+      "relation": "conditional",
+      "condition": {
+        "path": "source.encryption",
+        "equals": "SSE-KMS"
+      },
+      "reason": "Reading an SSE-KMS source requires its KMS key.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    },
+    {
+      "id": "write.kms",
+      "source": "permission:write",
+      "target": "permission:data_key",
+      "relation": "conditional",
+      "condition": {
+        "path": "destination.encryption",
+        "equals": "SSE-KMS"
+      },
+      "reason": "A single-part SSE-KMS PutObject needs a data key.",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+      "section": "Permissions",
+      "checked_on": "2026-12-25"
+    }
+  ]
+}
