@@ -7,6 +7,7 @@ metadata. Optional external adapters are explicit. No workload API is executed.
 import argparse
 from collections import defaultdict
 from copy import deepcopy
+from datetime import datetime, timezone, timedelta
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -18,6 +19,7 @@ import time
 import unittest
 
 from graph import KMS_ARN, S3_ARN, resolve, validate_graph
+from conditional_rules import build_rules, resolve_rules, base_permissions as rule_base_permissions
 
 
 ROOT = Path(__file__).resolve().parent
@@ -33,9 +35,20 @@ UNSUPPORTED_WORDS = ("삭제", "지워", "이동", "옮겨", "정책", "권한 �
 
 
 class PrototypeError(ValueError):
-    def __init__(self, stage, message):
+    def __init__(self, stage, message, details=None):
         super().__init__(message)
         self.stage = stage
+        self.details = details or {}
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def error_result(exc):
+    return {"status": "deferred" if getattr(exc, "stage", None) == "state" else "error",
+            "stage": getattr(exc, "stage", "configuration"), "error": str(exc),
+            **getattr(exc, "details", {}), "workload_execution": False, "permission_grants": False}
 
 
 def _object_schema(properties):
@@ -240,14 +253,24 @@ class FixtureMetadataProvider:
                 self.known_keys.add(key)
         self.query_log = []
         self.metadata = {"provider": "synthetic_fixture", "case_id": task["id"],
-                         "freshness": "authored synthetic snapshot; not queried from AWS"}
+                         "freshness": "authored synthetic snapshot; not queried from AWS",
+                         "observation_mode": "synthetic", "observed_at": None}
+
+    def _read(self, operation, resource, values, key):
+        record = {"operation": operation, "resource": resource, "source": "fixture",
+                  "requested_at": utc_now(), "observed_at": None, "status": "failed"}
+        self.query_log.append(record)
+        try:
+            if key not in values:
+                raise ValueError("선택한 합성 스냅샷에 해당 자원의 메타데이터가 없습니다.")
+            record["status"] = "ok"
+            return deepcopy(values[key])
+        finally:
+            record["retrieved_at"] = utc_now()
 
     def head_object(self, bucket, key):
         uri = f"s3://{bucket}/{key}"
-        self.query_log.append({"operation": "HeadObject", "resource": uri, "source": "fixture"})
-        if uri not in self.heads:
-            raise ValueError("선택한 합성 스냅샷에 원본 메타데이터가 없습니다.")
-        return deepcopy(self.heads[uri])
+        return self._read("HeadObject", uri, self.heads, uri)
 
     def validate_bucket(self, bucket):
         if bucket not in self.defaults:
@@ -255,10 +278,7 @@ class FixtureMetadataProvider:
         return bucket
 
     def get_bucket_encryption(self, bucket, verify_default_key=True):
-        self.query_log.append({"operation": "GetBucketEncryption", "resource": bucket, "source": "fixture"})
-        if bucket not in self.defaults:
-            raise ValueError("선택한 합성 스냅샷에 대상 버킷 설정이 없습니다.")
-        return deepcopy(self.defaults[bucket])
+        return self._read("GetBucketEncryption", bucket, self.defaults, bucket)
 
     def validate_kms_key(self, arn):
         if arn not in self.known_keys or not KMS_ARN.fullmatch(arn):
@@ -332,44 +352,106 @@ def base_permissions(graph, step):
     return permissions
 
 
-def run_pipeline(inputs, planner, provider, graph=None):
+def state_context(provider, max_state_age):
+    """Record retrieval separately from real observation; reject stale live reads."""
+    now = datetime.now(timezone.utc)
+    injected = provider.metadata.get("observation_mode") == "injected_session"
+    live = provider.metadata.get("provider") == "aws" and not injected
+    observed = []
+    if live:
+        for query in provider.query_log:
+            if query.get("status") != "ok":
+                continue
+            value = query.get("observed_at")
+            if not isinstance(value, str):
+                raise ValueError("실제 AWS 조회 시각을 확인할 수 없어 재조회가 필요합니다.")
+            try:
+                stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                age = (now - stamp).total_seconds()
+            except (ValueError, TypeError):
+                raise ValueError("AWS 조회 시각이 잘못되어 재조회가 필요합니다.") from None
+            if not 0 <= age <= max_state_age:
+                raise ValueError("AWS 상태가 오래되었거나 조회 시각이 잘못되었습니다. 새 조회로 재판정해 주세요.")
+            observed.append(stamp)
+        if not observed:
+            raise ValueError("실제 AWS 조회 기록이 없어 상태를 검증할 수 없습니다.")
+    earliest = min(observed) if observed else None
+    return {"source": provider.metadata.get("provider"), "retrieved_at": now.isoformat(),
+            "observed_at": earliest.isoformat() if earliest else None,
+            "expires_at": (earliest + timedelta(seconds=max_state_age)).isoformat() if earliest else None,
+            "max_age_seconds": max_state_age if live else None,
+            "freshness": "live_query_window" if live else ("injected_session_not_live" if injected else "synthetic_snapshot_not_live"),
+            "reuse_policy": "requery for every judgment; no execution-time consistency guarantee"}
+
+
+def run_pipeline(inputs, planner, provider, graph=None, permission_method="rules", max_state_age=300):
     started, timings = time.perf_counter(), defaultdict(float)
+    tick, generated = started, None
     stage = "plan"
     try:
         inputs = _inputs(inputs)
-        graph = load_graph() if graph is None else graph
+        if permission_method not in {"rules", "graph"}:
+            raise ValueError("권한 판정 방식은 rules 또는 graph여야 합니다.")
+        if isinstance(max_state_age, bool) or not isinstance(max_state_age, (int, float)) or not 0 < max_state_age <= 3600:
+            raise ValueError("상태 유효 기간은 0초 초과 3600초 이하여야 합니다.")
+        rules = build_rules() if permission_method == "rules" else None
+        graph_digest = None
+        if permission_method == "graph":
+            if graph is None:
+                graph, graph_digest = load_graph(), FROZEN_GRAPH_SHA256
+            else:
+                graph = validate_graph(graph)
+                graph_digest = hashlib.sha256(json.dumps(graph, sort_keys=True).encode()).hexdigest()
+        rules_digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest() if rules else None
         tick = time.perf_counter()
         generated = planner.plan(deepcopy(inputs))
         plan = validate_plan(generated["plan"], inputs)
         timings[stage] = time.perf_counter() - tick
+        if provider.metadata.get("provider") == "aws":
+            stage = "state"
+            if getattr(provider, "_judgment_started", False):
+                raise ValueError("매 판정마다 새 AwsMetadataProvider가 필요합니다. 이전 조회 캐시를 재사용하지 않습니다.")
+            provider._judgment_started = True
         steps, merged = [], {}
-        sources = {edge["id"]: {"url": edge["source_url"], "section": edge["section"]} for edge in graph["edges"]}
+        sources = {edge["id"]: {"url": edge["source_url"], "section": edge["section"],
+                                  "checked_on": edge["checked_on"]} for edge in graph["edges"]} if permission_method == "graph" else {}
         for step in plan["steps"]:
             stage, tick = "mapping", time.perf_counter()
-            base = base_permissions(graph, step)
+            base = rule_base_permissions(step, rules) if rules else base_permissions(graph, step)
             timings[stage] += time.perf_counter() - tick
             stage, tick = "state", time.perf_counter()
             state, observations = state_for_step(step, provider)
+            context = state_context(provider, max_state_age)
             timings[stage] += time.perf_counter() - tick
             stage, tick = "expansion", time.perf_counter()
-            result = resolve(graph, step["api"], state)
+            result = resolve_rules(step["api"], state, rules) if rules else resolve(graph, step["api"], state)
             timings[stage] += time.perf_counter() - tick
             for permission in result["permissions"]:
+                for evidence in permission["evidence"]:
+                    evidence.setdefault("sources", [sources[rid] for rid in evidence["rule_ids"]] if sources else [])
+                    evidence["observed_state"] = deepcopy(state)
+                    evidence["state_context"] = deepcopy(context)
                 identity = permission["action"], permission["resource"]
                 item = merged.setdefault(identity, {"action": identity[0], "resource": identity[1], "evidence": []})
                 for evidence in permission["evidence"]:
-                    item["evidence"].append({"step_id": step["step_id"], **deepcopy(evidence),
-                                             "sources": [sources[rid] for rid in evidence["rule_ids"]]})
+                    item["evidence"].append({"step_id": step["step_id"], **deepcopy(evidence)})
             steps.append({**step, "base_permissions": base, "state": state,
-                          "observations": observations, "evaluations": result["evaluations"],
-                          "permissions": result["permissions"]})
+                          "observations": observations, "state_context": context, "evaluations": result["evaluations"],
+                          "permissions": result["permissions"],
+                          "difficulty_level": 3 if any(v["encryption"] == "SSE-KMS" for v in state.values()) else (2 if len(base) > 1 else 1)})
+        stage, tick = "state", time.perf_counter()
+        # Recheck the oldest read after all steps; a slow later lookup may stale an earlier one.
+        state_context(provider, max_state_age)
         pipeline_seconds = time.perf_counter() - started
         setup_seconds = provider.metadata.get("initialization_seconds", 0.0)
         return {"status": "ok", "verification": "permission_candidates_only; no AWS execution or minimality claim",
                 "request_id": inputs["id"], "plan": plan, "planner": generated["metadata"],
                 "state_provider": deepcopy(provider.metadata), "steps": steps,
+                "difficulty_level": max(s["difficulty_level"] for s in steps),
                 "permissions": [merged[key] for key in sorted(merged)],
-                "queries": deepcopy(provider.query_log), "graph_sha256": FROZEN_GRAPH_SHA256,
+                "queries": deepcopy(provider.query_log), "permission_method": permission_method,
+                "rules_version": rules["metadata"]["version"] if rules else None,
+                "rules_sha256": rules_digest, "graph_sha256": graph_digest,
                 "metrics": {"stages_seconds": dict(timings), "pipeline_seconds": pipeline_seconds,
                             "provider_setup_seconds": setup_seconds, "total_seconds": pipeline_seconds + setup_seconds,
                             "metadata_queries": len(provider.query_log), "llm_usage": generated["metadata"].get("usage")},
@@ -377,7 +459,16 @@ def run_pipeline(inputs, planner, provider, graph=None):
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         if isinstance(exc, PrototypeError):
             raise
-        raise PrototypeError(stage, str(exc)) from exc
+        timings[stage] += time.perf_counter() - tick
+        pipeline_seconds = time.perf_counter() - started
+        setup_seconds = provider.metadata.get("initialization_seconds", 0.0)
+        raise PrototypeError(stage, str(exc), {
+            "queries": deepcopy(provider.query_log), "state_provider": deepcopy(provider.metadata),
+            "metrics": {"pipeline_seconds": pipeline_seconds, "stages_seconds": dict(timings),
+                        "provider_setup_seconds": setup_seconds, "total_seconds": pipeline_seconds + setup_seconds,
+                        "metadata_queries": len(provider.query_log),
+                        "llm_usage": generated["metadata"].get("usage") if generated else None},
+        }) from exc
 
 
 def catalog(include_eval=False):
@@ -407,8 +498,8 @@ def case_inputs(task, request=None, body=None):
 PAGE = r'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>조건부 권한 판정 시제품</title><style>
 :root{font-family:system-ui,"Malgun Gothic",sans-serif;color:#20352e;background:#f4f6f2}*{box-sizing:border-box}body{margin:0}main{max-width:1180px;margin:42px auto;padding:0 24px}h1{font-size:32px;letter-spacing:-1px;margin:10px 0}h2{font-size:18px;margin:0 0 16px}p{line-height:1.7;color:#5b6c63}.tag{font-size:12px;color:#176b4d;background:#e1eee5;padding:7px 11px;border-radius:30px;display:inline-block}.layout{display:grid;grid-template-columns:380px 1fr;gap:22px;margin-top:26px}.panel{background:white;border:1px solid #dce4dc;border-radius:16px;padding:24px}label{display:block;font-size:13px;font-weight:600;margin:18px 0 8px}select,textarea{width:100%;padding:12px;border:1px solid #cdd8cf;border-radius:8px;background:#fcfdfb;font:inherit;font-size:13px;color:#23372b}textarea{resize:vertical;line-height:1.6}button{width:100%;margin-top:18px;border:0;border-radius:8px;padding:14px;background:#196247;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.5}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:16px 0 24px}.stage{padding:12px 7px;background:#edf3ed;border-radius:8px;text-align:center;font-size:12px}.small{font-size:12px;color:#62766a}.empty{padding:60px 10px;text-align:center;color:#819287}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;border-bottom:1px solid #e4eae3;padding:12px 7px;vertical-align:top}td{overflow-wrap:anywhere}th{color:#637569;font-size:12px}.action{font-family:monospace;white-space:nowrap;color:#15563e}details{margin-top:22px}summary{cursor:pointer;color:#365b47;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:16px;background:#f5f7f3;border-radius:8px;max-height:440px;overflow:auto}.error{background:#fff1eb;color:#9b3b20;padding:14px;border-radius:8px}.ok{color:#176247;font-size:13px}.stats{font-size:12px;color:#607669;margin-bottom:18px}@media(max-width:850px){main{margin:24px auto}.layout{grid-template-columns:1fr}.flow{grid-template-columns:repeat(2,1fr)}}
-</style></head><body><main><span class="tag">연구 시제품 · 로컬 규칙 계획 / 합성 메타데이터</span><h1>요청에 필요한 권한을 따라갑니다</h1><p>API 계획과 자원 상태를 연결해 필수 권한과 조건부 KMS 권한을 확인합니다.</p><div class="layout"><section class="panel"><h2>업무 요청</h2><label for="cases">개발 사례의 상태 스냅샷</label><select id="cases"></select><p class="small" id="context"></p><label for="request">요청 문장</label><textarea id="request" rows="6"></textarea><label for="body">업로드 본문 (저장 요청일 때)</label><textarea id="body" rows="3"></textarea><button id="run">권한 판정</button><p class="small">개발 사례 10개로 시연합니다. 선택한 스냅샷에 있는 객체를 사용해 주세요. 요청된 업무 실행과 권한 부여는 수행하지 않습니다.</p></section><section class="panel"><h2>판정 흐름과 결과</h2><div class="flow"><div class="stage">1 · API 계획</div><div class="stage">2 · 기본 권한</div><div class="stage">3 · 자원 상태</div><div class="stage">4 · 조건부 확장</div></div><div id="status" class="empty">사례를 선택하고 권한 판정을 실행해 주세요.</div><div id="result" hidden><p id="stats" class="stats"></p><table><thead><tr><th>필요 권한</th><th>대상 자원</th><th>추가 근거</th></tr></thead><tbody id="rows"></tbody></table><details><summary>단계별 계획·상태·탐색 근거 보기</summary><pre id="trace"></pre></details></div></section></div></main><script>
-let cases=[];const $=id=>document.getElementById(id);async function load(){const response=await fetch('/api/cases');const data=await response.json();if(!response.ok)throw Error(data.error||'사례를 불러오지 못했습니다.');cases=data.cases;for(const c of cases){const option=document.createElement('option');option.value=c.id;option.textContent=c.id+' · '+c.context;$('cases').append(option)}select()}function select(){const c=cases.find(x=>x.id===$('cases').value);if(!c)return;$('request').value=c.request;$('body').value=c.input_artifacts.body_utf8||'';$('context').textContent=c.context}function message(text,error=false){$('status').hidden=false;$('status').className=error?'error':'ok';$('status').textContent=text}async function run(){$('run').disabled=true;$('result').hidden=true;message('계획과 메타데이터를 확인하고 있습니다…');try{const c=cases.find(x=>x.id===$('cases').value);const payload={case_id:c.id,request:$('request').value};if('body_utf8'in c.input_artifacts||$('body').value)payload.body_utf8=$('body').value;const response=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error((data.stage?'['+data.stage+'] ':'')+(data.error||'판정 실패'));message('권한 후보 '+data.permissions.length+'개를 확인했습니다.');$('rows').replaceChildren();for(const p of data.permissions){const tr=document.createElement('tr');const values=[p.action,p.resource,p.evidence.map(e=>e.rule_ids.join(' → ')).join('; ')];values.forEach((value,i)=>{const td=document.createElement('td');td.textContent=value;if(i===0)td.className='action';tr.append(td)});$('rows').append(tr)}$('stats').textContent='계획: 로컬 규칙 · 상태: 합성 스냅샷 · 조회 '+data.metrics.metadata_queries+'회 · '+(data.metrics.total_seconds*1000).toFixed(1)+' ms';$('trace').textContent=JSON.stringify(data,null,2);$('result').hidden=false}catch(error){message(error.message,true)}finally{$('run').disabled=false}}$('cases').addEventListener('change',select);$('run').addEventListener('click',run);load().catch(e=>message(e.message,true));
+</style></head><body><main><span class="tag">연구 시제품 · 로컬 규칙 계획 / 합성 메타데이터</span><h1>자원 상태에 맞는 권한을 선택합니다</h1><p>기본 권한을 정하고, 암호화 상태에 맞는 규칙으로 해당 키에만 KMS 권한을 추가합니다.</p><div class="layout"><section class="panel"><h2>업무 요청</h2><label for="cases">개발 사례의 상태 스냅샷</label><select id="cases"></select><p class="small" id="context"></p><label for="request">요청 문장</label><textarea id="request" rows="6"></textarea><label for="body">업로드 본문 (저장 요청일 때)</label><textarea id="body" rows="3"></textarea><button id="run">권한 판정</button><p class="small">개발 사례 10개로 시연합니다. 선택한 스냅샷에 있는 객체를 사용해 주세요. 요청된 업무 실행과 권한 부여는 수행하지 않습니다.</p></section><section class="panel"><h2>판정 흐름과 결과</h2><div class="flow"><div class="stage">1 · API 계획</div><div class="stage">2 · 기본 권한</div><div class="stage">3 · 자원 상태</div><div class="stage">4 · 조건부 규칙 적용</div></div><div id="status" class="empty">사례를 선택하고 권한 판정을 실행해 주세요.</div><div id="result" hidden><p id="stats" class="stats"></p><table><thead><tr><th>필요 권한</th><th>대상 자원</th><th>추가 근거</th></tr></thead><tbody id="rows"></tbody></table><details><summary>단계별 계획·상태·규칙 근거 보기</summary><pre id="trace"></pre></details></div></section></div></main><script>
+let cases=[];const $=id=>document.getElementById(id);async function load(){const response=await fetch('/api/cases');const data=await response.json();if(!response.ok)throw Error(data.error||'사례를 불러오지 못했습니다.');cases=data.cases;for(const c of cases){const option=document.createElement('option');option.value=c.id;option.textContent=c.id+' · '+c.context;$('cases').append(option)}select()}function select(){const c=cases.find(x=>x.id===$('cases').value);if(!c)return;$('request').value=c.request;$('body').value=c.input_artifacts.body_utf8||'';$('context').textContent=c.context}function message(text,error=false){$('status').hidden=false;$('status').className=error?'error':'ok';$('status').textContent=text}async function run(){$('run').disabled=true;$('result').hidden=true;message('계획과 메타데이터를 확인하고 있습니다…');try{const c=cases.find(x=>x.id===$('cases').value);const payload={case_id:c.id,request:$('request').value};if('body_utf8'in c.input_artifacts||$('body').value)payload.body_utf8=$('body').value;const response=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error((data.stage?'['+data.stage+'] ':'')+(data.error||'판정 실패'));message('권한 후보 '+data.permissions.length+'개를 확인했습니다.');$('rows').replaceChildren();for(const p of data.permissions){const tr=document.createElement('tr');const values=[p.action,p.resource,p.evidence.map(e=>e.reasons.join(' / ')+' ['+e.rule_ids.join(', ')+']').join('; ')];values.forEach((value,i)=>{const td=document.createElement('td');td.textContent=value;if(i===0)td.className='action';tr.append(td)});$('rows').append(tr)}$('stats').textContent='판정: 상태 기반 규칙표 · 난도 '+data.difficulty_level+'단계 · 상태: 합성 스냅샷 · 조회 '+data.metrics.metadata_queries+'회 · '+(data.metrics.total_seconds*1000).toFixed(1)+' ms';$('trace').textContent=JSON.stringify(data,null,2);$('result').hidden=false}catch(error){message(error.message,true)}finally{$('run').disabled=false}}$('cases').addEventListener('change',select);$('run').addEventListener('click',run);load().catch(e=>message(e.message,true));
 </script></body></html>'''
 
 
@@ -471,11 +562,74 @@ def web_handler():
                 result = run_pipeline(inputs, RulePlanner(), FixtureMetadataProvider(task))
                 self.reply(200, result)
             except (ValueError, KeyError, UnicodeError, TypeError) as exc:
-                self.reply(400, {"status": "error", "stage": getattr(exc, "stage", "input"), "error": str(exc)})
+                self.reply(400, error_result(exc))
     return Handler
 
 
 class PrototypeTests(unittest.TestCase):
+    def test_rules_are_default_without_loading_graph(self):
+        from unittest.mock import patch
+        task = select_case()
+        with patch(__name__ + ".load_graph", side_effect=AssertionError("Graph must be optional")), \
+             patch(__name__ + ".resolve", side_effect=AssertionError("No graph traversal")):
+            result = run_pipeline(case_inputs(task), RulePlanner(), FixtureMetadataProvider(task))
+        self.assertEqual(result["permission_method"], "rules")
+        self.assertIsNone(result["graph_sha256"])
+        self.assertEqual(result["difficulty_level"], 3)
+        self.assertTrue(result["rules_sha256"])
+        for permission in result["permissions"]:
+            evidence = permission["evidence"][0]
+            self.assertTrue(evidence["sources"][0]["url"].startswith("https://docs.aws.amazon.com/"))
+            self.assertEqual(evidence["observed_state"], result["steps"][0]["state"])
+            self.assertIsNone(evidence["state_context"]["observed_at"])
+            self.assertTrue(evidence["state_context"]["retrieved_at"])
+
+    def test_graph_comparison_uses_same_plan_and_snapshot(self):
+        for task in catalog():
+            with self.subTest(case=task["id"]):
+                rules = run_pipeline(case_inputs(task), RulePlanner(), FixtureMetadataProvider(task))
+                graph = run_pipeline(case_inputs(task), RulePlanner(), FixtureMetadataProvider(task), permission_method="graph")
+                pairs = lambda result: {(p["action"], p["resource"]) for p in result["permissions"]}
+                self.assertEqual(pairs(rules), pairs(graph))
+                self.assertEqual(rules["plan"], graph["plan"])
+                self.assertEqual(rules["steps"][0]["state"], graph["steps"][0]["state"])
+
+    def test_query_failure_defers_without_partial_permissions(self):
+        from unittest.mock import patch
+        task = select_case()
+        provider = FixtureMetadataProvider(task)
+        provider.heads.clear()
+        with patch(__name__ + ".resolve_rules") as expansion, self.assertRaises(PrototypeError) as caught:
+            run_pipeline(case_inputs(task), RulePlanner(), provider)
+        expansion.assert_not_called()
+        result = error_result(caught.exception)
+        self.assertEqual(result["status"], "deferred")
+        self.assertNotIn("permissions", result)
+        self.assertEqual(result["queries"][0]["status"], "failed")
+        self.assertEqual(result["metrics"]["metadata_queries"], 1)
+
+    def test_stale_or_undated_live_observations_defer(self):
+        provider = FixtureMetadataProvider(select_case())
+        provider.metadata["provider"] = "aws"
+        now = datetime.now(timezone.utc)
+        for stamp in (None, (now - timedelta(seconds=301)).isoformat(),
+                      (now + timedelta(seconds=60)).isoformat(), "invalid"):
+            provider.query_log = [{"status": "ok", "observed_at": stamp}]
+            with self.subTest(stamp=stamp), self.assertRaises(ValueError):
+                state_context(provider, 300)
+        provider.query_log = [{"status": "ok", "observed_at": now.isoformat()}]
+        self.assertEqual(state_context(provider, 300)["freshness"], "live_query_window")
+
+    def test_injected_session_is_not_live_and_cannot_be_reused(self):
+        task = select_case()
+        provider = FixtureMetadataProvider(task)
+        provider.metadata.update(provider="aws", observation_mode="injected_session")
+        result = run_pipeline(case_inputs(task), RulePlanner(), provider)
+        self.assertEqual(result["steps"][0]["state_context"]["freshness"], "injected_session_not_live")
+        with self.assertRaises(PrototypeError) as caught:
+            run_pipeline(case_inputs(task), RulePlanner(), provider)
+        self.assertEqual(caught.exception.stage, "state")
+
     def test_development_pipeline_without_oracle(self):
         for task in catalog():
             with self.subTest(case=task["id"]):
@@ -489,6 +643,10 @@ class PrototypeTests(unittest.TestCase):
         first = run_pipeline(case_inputs(task), RulePlanner(), FixtureMetadataProvider(task))
         task["state"] = task["reference_plan"] = task["gold_sets"] = task["candidate_keys"] = "poison"
         second = run_pipeline(case_inputs(task), RulePlanner(), FixtureMetadataProvider(task))
+        for result in (first, second):
+            for permission in result["permissions"]:
+                for evidence in permission["evidence"]:
+                    evidence["state_context"].pop("retrieved_at")
         self.assertEqual(first["permissions"], second["permissions"])
         self.assertEqual(first["plan"], second["plan"])
 
@@ -623,6 +781,10 @@ def main(argv=None):
     parser.add_argument("--encryption", choices=("SSE-S3", "SSE-KMS"), help="explicit destination request option")
     parser.add_argument("--kms-key-arn", help="explicit destination key with --encryption SSE-KMS")
     parser.add_argument("--planner", choices=("rules", "openai"), default="rules")
+    parser.add_argument("--permission-method", choices=("rules", "graph"), default="rules",
+                        help="state-based rule table (default), or legacy graph comparison")
+    parser.add_argument("--max-state-age", type=float, default=300,
+                        help="maximum live observation age in seconds; stale states defer judgment")
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL"))
     parser.add_argument("--state-source", choices=("fixture", "aws"), default="fixture")
     parser.add_argument("--aws-profile")
@@ -638,8 +800,8 @@ def main(argv=None):
         if args.serve:
             if not 0 <= args.port <= 65535:
                 raise ValueError("포트는 0~65535 범위여야 합니다.")
-            if args.planner != "rules" or args.state_source != "fixture" or args.include_eval:
-                raise ValueError("웹 시연은 개발 사례·로컬 규칙·합성 상태 모드만 지원합니다.")
+            if args.planner != "rules" or args.state_source != "fixture" or args.include_eval or args.permission_method != "rules":
+                raise ValueError("웹 시연은 개발 사례·로컬 계획·조건부 규칙표·합성 상태 모드만 지원합니다.")
             with ThreadingHTTPServer(("127.0.0.1", args.port), web_handler()) as server:
                 server.daemon_threads = True
                 print(f"시제품: http://127.0.0.1:{server.server_address[1]} (Ctrl+C로 종료)", flush=True)
@@ -670,11 +832,12 @@ def main(argv=None):
             provider = AwsMetadataProvider(args.aws_profile, args.region, args.account_id, expected_role=args.read_role)
         else:
             provider = FixtureMetadataProvider(task)
-        print(json.dumps(run_pipeline(inputs, planner, provider), ensure_ascii=False, indent=2))
+        print(json.dumps(run_pipeline(inputs, planner, provider, permission_method=args.permission_method,
+                                      max_state_age=args.max_state_age), ensure_ascii=False, indent=2))
     except KeyboardInterrupt:
         return 0
     except (ValueError, OSError) as exc:
-        print(json.dumps({"status": "error", "stage": getattr(exc, "stage", "configuration"), "error": str(exc)}, ensure_ascii=False))
+        print(json.dumps(error_result(exc), ensure_ascii=False))
         return 1
     return 0
 
